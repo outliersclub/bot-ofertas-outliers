@@ -1,0 +1,226 @@
+"""
+Bot que posta ofertas no canal do Telegram.
+
+Uso:
+    python postar.py          -> envia a próxima oferta ainda não enviada
+    python postar.py 3        -> envia as próximas 3 ofertas
+    python postar.py teste    -> só mostra o texto da próxima oferta, sem enviar
+"""
+
+import csv
+import html
+import os
+import re
+import sys
+import time
+
+# Garante que emojis aparecem no console do Windows
+try:
+    sys.stdout.reconfigure(encoding="utf-8")
+    sys.stderr.reconfigure(encoding="utf-8")
+except Exception:
+    pass
+
+# Os arquivos ficam sempre na mesma pasta do script
+# (importante para o Agendador de Tarefas do Windows)
+PASTA = os.path.dirname(os.path.abspath(__file__))
+ARQ_OFERTAS = os.path.join(PASTA, "ofertas.csv")
+ARQ_ENVIADOS = os.path.join(PASTA, "enviados.txt")
+
+sys.path.insert(0, PASTA)
+import config  # noqa: E402
+
+LIMITE_LEGENDA = 1024  # limite do Telegram para legenda de foto
+PAUSA_ENTRE_POSTS = 3  # segundos entre envios quando forem vários
+
+
+def esc(texto):
+    """Escapa caracteres especiais para o modo HTML do Telegram."""
+    return html.escape((texto or "").strip(), quote=False)
+
+
+def ler_ofertas():
+    if not os.path.exists(ARQ_OFERTAS):
+        sys.exit(f"Arquivo não encontrado: {ARQ_OFERTAS}")
+    with open(ARQ_OFERTAS, encoding="utf-8-sig", newline="") as f:
+        leitor = csv.DictReader(f, delimiter=";")
+        ofertas = []
+        for linha in leitor:
+            linha = {(k or "").strip().lower(): (v or "").strip() for k, v in linha.items()}
+            if linha.get("titulo") and linha.get("link"):
+                ofertas.append(linha)
+        return ofertas
+
+
+def ler_enviados():
+    if not os.path.exists(ARQ_ENVIADOS):
+        return set()
+    with open(ARQ_ENVIADOS, encoding="utf-8") as f:
+        return {l.strip() for l in f if l.strip()}
+
+
+def marcar_enviado(link):
+    with open(ARQ_ENVIADOS, "a", encoding="utf-8") as f:
+        f.write(link + "\n")
+
+
+def valor(texto):
+    """Converte '1.299,80' em 1299.8 (ou None se não der)."""
+    try:
+        return float((texto or "").replace("R$", "").replace(".", "").replace(",", ".").strip())
+    except ValueError:
+        return None
+
+
+def desconto(de, por):
+    a, b = valor(de), valor(por)
+    if a and b and a > b:
+        return round((1 - b / a) * 100)
+    return None
+
+
+def parcelas_sem_juros(texto):
+    """'12x de R$ 10,00 sem juros' -> 12 (ou None se não for sem juros)."""
+    texto = (texto or "").lower()
+    m = re.search(r"(\d+)\s*x", texto)
+    if m and "sem juros" in texto:
+        return int(m.group(1))
+    return None
+
+
+def montar_post(o):
+    linhas = [f"🖤 <b>{esc(o['titulo'])}</b>", ""]
+
+    if o.get("frase"):
+        linhas += [f"<i>{esc(o['frase'])}</i>", ""]
+
+    if o.get("preco_de") and o.get("preco_por"):
+        off = desconto(o["preco_de"], o["preco_por"])
+        extra = f"  <b>({off}% OFF)</b>" if off else ""
+        linhas.append(f"De <s>R$ {esc(o['preco_de'])}</s> por <b>R$ {esc(o['preco_por'])}</b>{extra}")
+    elif o.get("preco_por"):
+        linhas.append(f"Por <b>R$ {esc(o['preco_por'])}</b>")
+
+    if o.get("preco_pix"):
+        linhas.append(f"⚡ No Pix: <b>R$ {esc(o['preco_pix'])}</b>")
+    if o.get("parcelas"):
+        linhas.append(f"💳 Ou em {esc(o['parcelas'])}")
+        n = parcelas_sem_juros(o["parcelas"])
+        if n and n >= 12:
+            linhas += ["", f"🔥 <b>Promoção absurda!</b> E fica melhor ainda porque dá pra "
+                           f"parcelar em {n}x sem juros, sem pesar no bolso."]
+    if o.get("cupom"):
+        linhas.append(f"🎟️ Cupom: <code>{esc(o['cupom'])}</code>")
+
+    linhas.append("")
+    if o.get("loja"):
+        linhas.append(f"✔️ Vendido por {esc(o['loja'])}")
+    linhas.append(f"🔗 {esc(o['link'])}")
+
+    assinatura = getattr(config, "ASSINATURA", "").strip()
+    if assinatura:
+        linhas += ["", f"<i>{esc(assinatura)}</i>"]
+    return "\n".join(linhas)
+
+
+def esconder_token(texto):
+    """Nunca deixa o token aparecer em mensagens de erro."""
+    texto = str(texto)
+    if config.TOKEN:
+        texto = texto.replace(config.TOKEN, "***TOKEN***")
+    return texto
+
+
+def preparar_foto(oferta):
+    """Usa o card do Outliers Club; se der erro, cai para a foto original do anúncio."""
+    foto = oferta.get("foto", "")
+    if not getattr(config, "USAR_CARD", True):
+        return foto
+    try:
+        from gerar_card import gerar_card
+        return gerar_card(oferta)
+    except Exception as e:
+        print(f"⚠️  Card não gerado ({e}); usando a foto do anúncio.")
+        return foto
+
+
+def enviar(oferta, texto):
+    import requests
+
+    base = f"https://api.telegram.org/bot{config.TOKEN}"
+    foto = preparar_foto(oferta)
+
+    try:
+        if foto and len(texto) <= LIMITE_LEGENDA:
+            dados = {"chat_id": config.CANAL, "caption": texto, "parse_mode": "HTML"}
+            if foto.lower().startswith(("http://", "https://")):
+                dados["photo"] = foto
+                r = requests.post(f"{base}/sendPhoto", data=dados, timeout=30)
+            else:
+                caminho = foto if os.path.isabs(foto) else os.path.join(PASTA, foto)
+                with open(caminho, "rb") as img:
+                    r = requests.post(f"{base}/sendPhoto", data=dados,
+                                      files={"photo": img}, timeout=60)
+        else:
+            dados = {"chat_id": config.CANAL, "text": texto, "parse_mode": "HTML"}
+            r = requests.post(f"{base}/sendMessage", data=dados, timeout=30)
+        resposta = r.json()
+    except Exception as e:
+        print("❌ Erro de conexão:", esconder_token(e))
+        return False
+
+    if resposta.get("ok"):
+        return True
+    print(f"❌ Telegram recusou: {esconder_token(resposta.get('description'))}")
+    return False
+
+
+def main():
+    args = sys.argv[1:]
+    modo_teste = bool(args) and args[0].lower() == "teste"
+
+    quantidade = 1
+    if args and not modo_teste:
+        try:
+            quantidade = max(1, int(args[0]))
+        except ValueError:
+            sys.exit('Uso: python postar.py [quantidade | teste]')
+
+    enviados = ler_enviados()
+    pendentes = [o for o in ler_ofertas() if o["link"] not in enviados]
+
+    if not pendentes:
+        print("Nenhuma oferta nova em ofertas.csv (todas já estão em enviados.txt).")
+        return
+
+    if modo_teste:
+        o = pendentes[0]
+        print("=== MODO TESTE (nada será enviado) ===")
+        print(f"Ofertas pendentes: {len(pendentes)}")
+        foto = preparar_foto(o)
+        print(f"Tipo de envio: {'sendPhoto (' + foto + ')' if foto else 'sendMessage (sem foto)'}")
+        print("-" * 40)
+        print(montar_post(o))
+        print("-" * 40)
+        if not config.TOKEN.strip():
+            print("⚠️  TOKEN ainda está vazio em config.py — cole o token antes de enviar.")
+        else:
+            print("✅ TOKEN preenchido em config.py.")
+        return
+
+    if not config.TOKEN.strip():
+        sys.exit("⚠️  TOKEN vazio em config.py. Cole o token do @BotFather antes de enviar.")
+
+    for i, o in enumerate(pendentes[:quantidade]):
+        if i > 0:
+            time.sleep(PAUSA_ENTRE_POSTS)
+        if enviar(o, montar_post(o)):
+            marcar_enviado(o["link"])
+            print(f"✅ Enviado: {o['titulo']}")
+        else:
+            print(f"   Falhou: {o['titulo']} (não marcado como enviado)")
+            break
+
+
+if __name__ == "__main__":
+    main()

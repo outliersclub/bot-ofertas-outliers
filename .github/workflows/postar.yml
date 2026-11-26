@@ -1,0 +1,49 @@
+# Posta a próxima oferta no Telegram a cada 15 minutos, das 8h às 23h (horário de Brasília),
+# nos servidores do GitHub — o PC pode ficar desligado.
+# O horário do GitHub é UTC: 8h–22h45 em Brasília = 11h–01h45 UTC.
+name: Postar oferta
+
+on:
+  schedule:
+    - cron: "*/15 11-23 * * *"
+    - cron: "*/15 0-1 * * *"
+  workflow_dispatch: {}        # botão "Run workflow" para postar na hora
+
+permissions:
+  contents: write              # para salvar o enviados.txt atualizado
+
+concurrency:
+  group: postar-oferta
+  cancel-in-progress: false
+
+jobs:
+  postar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - run: pip install -r requirements.txt
+
+      - name: Postar a próxima oferta
+        env:
+          TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
+        run: python postar.py
+
+      - name: Salvar enviados.txt
+        run: |
+          git config user.name "bot-outliers"
+          git config user.email "bot-outliers@users.noreply.github.com"
+          git add enviados.txt
+          if git diff --cached --quiet; then
+            echo "Nada novo para salvar."
+          else
+            git commit -m "Oferta enviada"
+            git pull --rebase
+            git push
+          fi

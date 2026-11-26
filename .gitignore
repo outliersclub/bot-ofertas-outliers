@@ -1,0 +1,12 @@
+# Segredo: o token do bot NUNCA vai para o GitHub
+config_local.py
+
+__pycache__/
+cards/
+print-area-de-trabalho.png
+
+# Pasta logo: só sobe a gravura usada no card (o resto são rascunhos e arquivos finais)
+logo/*
+!logo/referencias/
+logo/referencias/*
+!logo/referencias/atratus_1825.jpg
