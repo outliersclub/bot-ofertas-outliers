@@ -30,6 +30,12 @@ jobs:
 
       - run: pip install -r requirements.txt
 
+      - name: Conferir conexão (só quando rodado à mão)
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
+        run: python postar.py checar
+
       - name: Postar a próxima oferta
         env:
           TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}

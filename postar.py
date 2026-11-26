@@ -175,8 +175,32 @@ def enviar(oferta, texto):
     return False
 
 
+def checar():
+    """Confere token e permissão no canal sem postar nada."""
+    import requests
+    if not config.TOKEN.strip():
+        sys.exit("❌ TOKEN vazio.")
+    base = f"https://api.telegram.org/bot{config.TOKEN}"
+    try:
+        me = requests.get(f"{base}/getMe", timeout=30).json()
+        if not me.get("ok"):
+            sys.exit(f"❌ Token recusado: {esconder_token(me.get('description'))}")
+        m = requests.get(f"{base}/getChatMember", timeout=30,
+                         params={"chat_id": config.CANAL, "user_id": me["result"]["id"]}).json()
+    except Exception as e:
+        sys.exit(f"❌ Erro de conexão: {esconder_token(e)}")
+    pode = m.get("result", {}).get("can_post_messages")
+    print(f"✅ Bot @{me['result']['username']} conectado | pode postar em {config.CANAL}: {bool(pode)}")
+    pend = [o for o in ler_ofertas() if o["link"] not in ler_enviados()]
+    print(f"Ofertas na fila: {len(pend)}")
+    if pend:
+        print("Card de teste:", preparar_foto(pend[0]))
+
+
 def main():
     args = sys.argv[1:]
+    if args and args[0].lower() == "checar":
+        return checar()
     modo_teste = bool(args) and args[0].lower() == "teste"
 
     quantidade = 1
