@@ -104,12 +104,20 @@ def intercalar(itens):
     grupos = {}
     for it in itens:
         grupos.setdefault(it[0], []).append(it)
-    # categorias maiores primeiro, para espalhar melhor
-    filas = sorted(grupos.values(), key=len, reverse=True)
-    return [it for rodada in zip_longest(*filas) for it in rodada if it]
+    # espalha cada categoria por igual ao longo da fila (posição proporcional)
+    posicoes = []
+    for g, (cat, its) in enumerate(grupos.items()):
+        for k, it in enumerate(its):
+            posicoes.append(((k + 0.5) / len(its), g, it))
+    return [it for _, _, it in sorted(posicoes, key=lambda p: (p[0], p[1]))]
 
 
 def main():
+    adicionar(LOTE)
+
+
+def adicionar(lote):
+    """Grava um lote (lista de tuplas no formato de LOTE) no fim do ofertas.csv."""
     with open(CSV, encoding="utf-8-sig", newline="") as f:
         leitor = csv.DictReader(f, delimiter=";")
         campos = leitor.fieldnames
@@ -117,7 +125,7 @@ def main():
     novos = 0
     with open(CSV, "a", encoding="utf-8", newline="") as f:
         w = csv.DictWriter(f, fieldnames=campos, delimiter=";")
-        for cat, tit, de, por, pix, parc, foto, cod, frase in intercalar(LOTE):
+        for cat, tit, de, por, pix, parc, foto, cod, frase in intercalar(lote):
             link = f"https://meli.la/{cod}"
             if link in existentes:
                 continue
