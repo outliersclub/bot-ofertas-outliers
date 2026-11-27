@@ -175,6 +175,39 @@ def enviar(oferta, texto):
     return False
 
 
+ARQ_ULTIMO = os.path.join(PASTA, "ultimo_envio.txt")
+INTERVALO_MIN = 15       # um post a cada 15 minutos
+MAX_POR_VEZ = 4          # no máximo 4 posts atrasados de uma vez
+PAUSA_ATRASADOS = 45     # segundos entre posts atrasados na mesma execução
+
+
+def _agora_br():
+    from datetime import datetime, timedelta, timezone
+    return datetime.now(timezone(timedelta(hours=-3)))
+
+
+def quantos_devidos():
+    """Quantos posts estão atrasados desde o último envio.
+    O GitHub nem sempre roda a cada 15 min; aqui a gente compensa."""
+    from datetime import datetime, timedelta
+    agora = _agora_br()
+    inicio_dia = agora.replace(hour=8, minute=0, second=0, microsecond=0)
+    try:
+        with open(ARQ_ULTIMO, encoding="utf-8") as f:
+            ultimo = datetime.fromisoformat(f.read().strip())
+    except (OSError, ValueError):
+        return 1
+    if ultimo < inicio_dia:          # primeiro post do dia: começa do zero, sem acumular a noite
+        return 1
+    passado = agora - ultimo + timedelta(minutes=3)   # tolerância para pequenos atrasos
+    return max(0, min(int(passado.total_seconds() // (INTERVALO_MIN * 60)), MAX_POR_VEZ))
+
+
+def marcar_ultimo_envio():
+    with open(ARQ_ULTIMO, "w", encoding="utf-8") as f:
+        f.write(_agora_br().isoformat(timespec="seconds") + "\n")
+
+
 def checar():
     """Confere token e permissão no canal sem postar nada."""
     import requests
@@ -201,6 +234,13 @@ def main():
     args = sys.argv[1:]
     if args and args[0].lower() == "checar":
         return checar()
+    modo_auto = bool(args) and args[0].lower() == "auto"
+    if modo_auto:
+        n = quantos_devidos()
+        print(f"Modo automático: {n} post(s) devido(s) agora.")
+        if n == 0:
+            return
+        args = [str(n)]
     modo_teste = bool(args) and args[0].lower() == "teste"
 
     quantidade = 1
@@ -237,9 +277,10 @@ def main():
 
     for i, o in enumerate(pendentes[:quantidade]):
         if i > 0:
-            time.sleep(PAUSA_ENTRE_POSTS)
+            time.sleep(PAUSA_ATRASADOS if modo_auto else PAUSA_ENTRE_POSTS)
         if enviar(o, montar_post(o)):
             marcar_enviado(o["link"])
+            marcar_ultimo_envio()
             print(f"✅ Enviado: {o['titulo']}")
         else:
             print(f"   Falhou: {o['titulo']} (não marcado como enviado)")
