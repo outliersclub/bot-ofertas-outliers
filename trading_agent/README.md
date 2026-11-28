@@ -4,10 +4,11 @@ Agente de trading cripto em **paper trading**. Fica numa pasta isolada; não toc
 bot de ofertas do resto do repositório.
 
 - `docs/SPEC.md`: arquitetura, limites de risco e plano de build em seis fases
+- `docs/BACKTEST.md`: backtest em EUR/USD e ações com dados históricos reais
 - `docs/RESEARCH.md`: regime de mercado com fontes e datas; universo de execução
 - `agent/`: motor de estado, schema do Jev, policy, risco, corretora simulada, loop, revisão
 - `schemas/`: schema do Jev versionado; `active.json` aponta para o ativo
-- `tests/`: 37 testes (`python3 -m pytest -q`)
+- `tests/`: 38 testes (`python3 -m pytest -q`)
 
 Só usa a biblioteca padrão do Python, mais o pytest para os testes.
 

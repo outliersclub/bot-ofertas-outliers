@@ -14,3 +14,5 @@ logo/referencias/*
 # Agente de trading: sessões e kill switch são locais
 trading_agent/runs/
 .pytest_cache/
+trading_agent/data/*.csv
+!trading_agent/data/sample_BTC.csv

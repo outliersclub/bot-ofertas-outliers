@@ -94,3 +94,21 @@ def test_log_is_valid_json(tmp_path):
     run(tmp_path, n=60)
     for line in (tmp_path / "run" / "decisions.jsonl").read_text().splitlines():
         json.loads(line)
+
+
+def test_backtest_on_ohlc(tmp_path, monkeypatch):
+    import agent.backtest as bt
+    monkeypatch.setattr(bt, "RUNS", tmp_path)
+    rng = random.Random(3)
+    price, lines = 1.10, [",Open,High,Low,Close,Volume"]
+    for i in range(300):
+        price *= math.exp(rng.gauss(0, 0.001))
+        lines.append(f"2017-01-{1 + i // 24:02d} {i % 24:02d}:00:00,0,0,0,{price:.5f},0")
+    path = tmp_path / "EURUSD.csv"
+    path.write_text("\n".join(lines) + "\n")
+    res = bt.run(path, "fx_major", 3600, run_name="t")
+    assert res["candles"] == 300
+    assert res["retorno_ficar_parado"] == 0.0
+    assert bt.max_drawdown([100, 120, 90, 130]) == 0.25
+    dobro = bt.run(path, "fx_major", 3600, cost_mult=2, run_name="t2")
+    assert dobro["custos_pagos"] >= res["custos_pagos"]

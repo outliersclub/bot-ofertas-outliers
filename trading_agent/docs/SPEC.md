@@ -108,7 +108,7 @@ operador ao fim de cada uma. Fase concluída = testes verdes e gate aprovado.
 | 1. Spec | requisitos, limites, o que fica fora | `docs/SPEC.md` | aprovar limites de risco | feito |
 | 2. Arquitetura | separação cérebro / reflexo / código | `docs/SPEC.md` §1–2 | aprovar fluxo | feito |
 | 3. Plano | esta tabela | `docs/SPEC.md` §3 | aprovar ordem das fases | feito |
-| 4. Build test-first | estado, schema, policy, risco, corretora, loop, revisão | `agent/*.py`, `tests/*.py` | `pytest` verde (37 testes) | feito |
+| 4. Build test-first | estado, schema, policy, risco, corretora, loop, revisão | `agent/*.py`, `tests/*.py` | `pytest` verde (38 testes) | feito |
 | 5. Revisão | auditoria de lookahead, custos e risco; backtest com dados reais | `tests/`, `runs/` | relatório de revisão | **pendente** |
 | 6. Ship | paper trading 24/7 com dados reais, depois cliente Jev real | `agent/loop.py`, `agent/reflex.py` | 30 dias de paper com Brier < 0.25 depois de custos | **pendente** |
 
@@ -126,7 +126,7 @@ Bloqueios da fase 5/6:
 
 ```bash
 cd trading_agent
-python3 -m pytest -q                                    # 37 testes
+python3 -m pytest -q                                    # 38 testes
 python3 -m agent.loop --replay data/sample_BTC.csv --run teste
 python3 -m agent.review runs/teste                      # escreve runs/teste/review.md
 python3 -m agent.loop --binance BTCUSDT --bars 60       # dados públicos, sem ordens
