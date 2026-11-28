@@ -10,3 +10,7 @@ logo/*
 !logo/referencias/
 logo/referencias/*
 !logo/referencias/atratus_1825.jpg
+
+# Agente de trading: sessões e kill switch são locais
+trading_agent/runs/
+.pytest_cache/
