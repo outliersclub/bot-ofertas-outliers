@@ -208,6 +208,81 @@ def marcar_ultimo_envio():
         f.write(_agora_br().isoformat(timespec="seconds") + "\n")
 
 
+# ---------------------------------------------------------------- modo contínuo (nuvem)
+NA_NUVEM = bool(os.environ.get("GITHUB_ACTIONS"))
+HORA_INICIO, HORA_FIM = 8, 23          # posta das 8h até 22h45
+LIMITE_EXECUCAO = 5 * 3600 + 40 * 60   # o GitHub encerra jobs em 6h; sai antes
+
+
+def _git(*args):
+    import subprocess
+    return subprocess.run(["git", *args], cwd=PASTA, capture_output=True, text=True)
+
+
+def sincronizar():
+    """Na nuvem: puxa ofertas novas que foram enviadas do PC."""
+    if NA_NUVEM:
+        _git("pull", "--rebase", "-q")
+
+
+def salvar_progresso():
+    """Na nuvem: salva enviados.txt e ultimo_envio.txt no GitHub logo após cada post."""
+    if not NA_NUVEM:
+        return
+    _git("add", "enviados.txt", "ultimo_envio.txt")
+    if _git("diff", "--cached", "--quiet").returncode != 0:
+        _git("commit", "-q", "-m", "Oferta enviada")
+        for _ in range(3):
+            _git("pull", "--rebase", "-q")
+            if _git("push", "-q").returncode == 0:
+                break
+            time.sleep(5)
+
+
+def _ler_ultimo():
+    from datetime import datetime
+    try:
+        with open(ARQ_ULTIMO, encoding="utf-8") as f:
+            return datetime.fromisoformat(f.read().strip())
+    except (OSError, ValueError):
+        return None
+
+
+def continuo():
+    """Fica ligado e posta UMA oferta em cada horário :00, :15, :30, :45 (sem rajadas)."""
+    from datetime import timedelta
+    if not config.TOKEN.strip():
+        sys.exit("⚠️  TOKEN vazio.")
+    inicio = time.monotonic()
+    while True:
+        agora = _agora_br()
+        if not (HORA_INICIO <= agora.hour < HORA_FIM):
+            print(f"{agora:%H:%M} fora do horário de postagem. Encerrando.")
+            return
+        if time.monotonic() - inicio > LIMITE_EXECUCAO:
+            print("Limite de tempo da execução atingido; a próxima execução continua.")
+            return
+        sincronizar()
+        slot = agora.replace(minute=agora.minute // INTERVALO_MIN * INTERVALO_MIN, second=0, microsecond=0)
+        ultimo = _ler_ultimo()
+        no_inicio_do_slot = (agora - slot) < timedelta(minutes=10)   # acordou atrasado? espera o próximo
+        if (ultimo is None or ultimo < slot) and no_inicio_do_slot:
+            pend = [o for o in ler_ofertas() if o["link"] not in ler_enviados()]
+            if not pend:
+                print(f"{agora:%H:%M} sem ofertas na fila.")
+            elif enviar(pend[0], montar_post(pend[0])):
+                marcar_enviado(pend[0]["link"])
+                marcar_ultimo_envio()
+                salvar_progresso()
+                print(f"{_agora_br():%H:%M} ✅ Enviado: {pend[0]['titulo']}")
+            else:
+                print(f"{agora:%H:%M} falhou; tento de novo em 1 minuto.")
+                time.sleep(60)
+                continue
+        proximo = slot + timedelta(minutes=INTERVALO_MIN)
+        time.sleep(max(20, (proximo - _agora_br()).total_seconds() + 3))
+
+
 def checar():
     """Confere token e permissão no canal sem postar nada."""
     import requests
@@ -234,6 +309,8 @@ def main():
     args = sys.argv[1:]
     if args and args[0].lower() == "checar":
         return checar()
+    if args and args[0].lower() == "continuo":
+        return continuo()
     modo_auto = bool(args) and args[0].lower() == "auto"
     if modo_auto:
         n = quantos_devidos()

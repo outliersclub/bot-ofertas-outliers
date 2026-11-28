@@ -1,27 +1,31 @@
-# Posta a próxima oferta no Telegram a cada 15 minutos, das 8h às 23h (horário de Brasília),
-# nos servidores do GitHub — o PC pode ficar desligado.
-# O horário do GitHub é UTC: 8h–22h45 em Brasília = 11h–01h45 UTC.
+# Bot de ofertas do Outliers Club — roda nos servidores do GitHub (o PC pode ficar desligado).
+#
+# Como funciona: cada execução fica ligada por até ~5h40 e posta UMA oferta em cada
+# horário :00, :15, :30 e :45, das 8h às 22h45 (Brasília). O agendamento de hora em hora
+# só serve para "acordar" o bot; se ele já estiver rodando, a próxima execução espera na fila.
 name: Postar oferta
 
 on:
   schedule:
-    - cron: "*/15 11-23 * * *"
-    - cron: "*/15 0-1 * * *"
-  workflow_dispatch: {}        # botão "Run workflow" para postar na hora
+    - cron: "0 11-23 * * *"     # 8h–20h em Brasília (UTC-3)
+    - cron: "0 0-1 * * *"       # 21h–22h em Brasília
+  workflow_dispatch: {}          # botão "Run workflow" para iniciar na hora
 
 permissions:
-  contents: write              # para salvar o enviados.txt atualizado
+  contents: write                # para salvar o enviados.txt atualizado
 
 concurrency:
   group: postar-oferta
-  cancel-in-progress: false
+  cancel-in-progress: false      # nunca interrompe o bot que já está rodando
 
 jobs:
   postar:
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 350
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - uses: actions/setup-python@v5
         with:
@@ -30,26 +34,19 @@ jobs:
 
       - run: pip install -r requirements.txt
 
+      - name: Configurar git
+        run: |
+          git config user.name "bot-outliers"
+          git config user.email "bot-outliers@users.noreply.github.com"
+
       - name: Conferir conexão (só quando rodado à mão)
         if: github.event_name == 'workflow_dispatch'
         env:
           TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
         run: python postar.py checar
 
-      - name: Postar a próxima oferta
+      - name: Postar de 15 em 15 minutos
         env:
           TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
-        run: python postar.py auto
-
-      - name: Salvar enviados.txt
-        run: |
-          git config user.name "bot-outliers"
-          git config user.email "bot-outliers@users.noreply.github.com"
-          git add enviados.txt ultimo_envio.txt
-          if git diff --cached --quiet; then
-            echo "Nada novo para salvar."
-          else
-            git commit -m "Oferta enviada"
-            git pull --rebase
-            git push
-          fi
+          PYTHONUNBUFFERED: "1"
+        run: python postar.py continuo
