@@ -254,3 +254,21 @@ def test_schema_rewrite_only_touches_prompts():
     for name, q in cand["questions"].items():
         assert {k: v for k, v in q.items() if k != "prompt"} == \
             {k: v for k, v in active["questions"][name].items() if k != "prompt"}
+
+
+def test_binance_parser_handles_ms_and_us():
+    import io
+    import zipfile
+    from agent.dados import _binance_rows
+
+    def zipped(text):
+        buf = io.BytesIO()
+        with zipfile.ZipFile(buf, "w") as zf:
+            zf.writestr("k.csv", text)
+        return buf.getvalue()
+
+    ms = "1704067200000,1,2,0.5,1.5,10,1704070799999,0,0,0,0,0\n"  # 2024, milissegundos
+    us = "1735689600000000,1,2,0.5,1.5,10,1735693199999999,0,0,0,0,0\n"  # 2025, microssegundos
+    assert _binance_rows(zipped(ms))[0][0] == "2024-01-01 01:00:00"
+    assert _binance_rows(zipped(us))[0][0] == "2025-01-01 01:00:00"
+    assert _binance_rows(zipped("open_time,open\n" + ms))[0][4] == "1.5"

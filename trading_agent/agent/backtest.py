@@ -48,6 +48,10 @@ MARKETS = {
     # como custo fixo.
     "us_stock": Market(1.0, 500_000, CostModel(taker_fee_bps=0.5, extra_slippage_bps=1.0,
                                                funding_bps_per_8h=0.5)),
+    # Ação líquida da B3 (ex.: PETR4): spread de ~1 centavo em ~R$ 40 (~2,5 bps),
+    # emolumentos da B3 de ~3 bps por lado, corretagem zero; aluguel como custo fixo.
+    "br_stock": Market(1.25, 300_000, CostModel(taker_fee_bps=3.0, extra_slippage_bps=1.0,
+                                                funding_bps_per_8h=1.0)),
     # Perpétuo cripto: o padrão do loop.
     "crypto_perp": Market(1.0, 200_000, CostModel()),
 }
