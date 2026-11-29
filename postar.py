@@ -229,7 +229,7 @@ def salvar_progresso():
     """Na nuvem: salva enviados.txt e ultimo_envio.txt no GitHub logo após cada post."""
     if not NA_NUVEM:
         return
-    _git("add", "enviados.txt", "ultimo_envio.txt")
+    _git("add", "enviados.txt", "ultimo_envio.txt", "repostados.txt")
     if _git("diff", "--cached", "--quiet").returncode != 0:
         _git("commit", "-q", "-m", "Oferta enviada")
         for _ in range(3):
@@ -246,6 +246,46 @@ def _ler_ultimo():
             return datetime.fromisoformat(f.read().strip())
     except (OSError, ValueError):
         return None
+
+
+ARQ_REPOSTADOS = os.path.join(PASTA, "repostados.txt")
+NAO_REPOSTAR_ULTIMOS = 80     # não reposta nada dos ~80 últimos posts (cerca de 1 dia e meio)
+DIAS_ENTRE_REPOSTS = 7        # a mesma oferta só volta depois de 7 dias
+
+
+def escolher_repost():
+    """Quando a fila acaba: escolhe uma oferta antiga para repostar
+    (a que está há mais tempo sem aparecer no canal)."""
+    from datetime import datetime, timedelta
+    with open(ARQ_ENVIADOS, encoding="utf-8") as f:
+        historico = [l.strip() for l in f if l.strip()]
+    ofertas = {o["link"]: o for o in ler_ofertas()}
+    reposts = {}
+    if os.path.exists(ARQ_REPOSTADOS):
+        with open(ARQ_REPOSTADOS, encoding="utf-8") as f:
+            for linha in f:
+                if ";" in linha:
+                    link, quando = linha.strip().split(";", 1)
+                    try:
+                        reposts[link] = datetime.fromisoformat(quando)
+                    except ValueError:
+                        pass
+    limite = _agora_br() - timedelta(days=DIAS_ENTRE_REPOSTS)
+    recentes = set(historico[-NAO_REPOSTAR_ULTIMOS:])
+    fora_do_estilo = ("tênis", "tenis", "l'oréal", "loreal")   # primeiros testes, antes do foco em elegância
+    candidatos = [l for l in dict.fromkeys(historico)
+                  if l in ofertas and l not in recentes and (l not in reposts or reposts[l] < limite)
+                  and not any(p in ofertas[l]["titulo"].lower() for p in fora_do_estilo)]
+    if not candidatos:
+        return None
+    # nunca repostadas primeiro; depois as repostadas há mais tempo
+    candidatos.sort(key=lambda l: (l in reposts, reposts.get(l, limite)))
+    return ofertas[candidatos[0]]
+
+
+def marcar_repost(link):
+    with open(ARQ_REPOSTADOS, "a", encoding="utf-8") as f:
+        f.write(f"{link};{_agora_br().isoformat(timespec='seconds')}\n")
 
 
 def continuo():
@@ -268,13 +308,19 @@ def continuo():
         no_inicio_do_slot = (agora - slot) < timedelta(minutes=10)   # acordou atrasado? espera o próximo
         if (ultimo is None or ultimo < slot) and no_inicio_do_slot:
             pend = [o for o in ler_ofertas() if o["link"] not in ler_enviados()]
-            if not pend:
-                print(f"{agora:%H:%M} sem ofertas na fila.")
-            elif enviar(pend[0], montar_post(pend[0])):
-                marcar_enviado(pend[0]["link"])
+            repost = None if pend else escolher_repost()
+            oferta = pend[0] if pend else repost
+            if not oferta:
+                print(f"{agora:%H:%M} sem ofertas na fila e nada para repostar.")
+            elif enviar(oferta, montar_post(oferta)):
+                if repost:
+                    marcar_repost(oferta["link"])
+                else:
+                    marcar_enviado(oferta["link"])
                 marcar_ultimo_envio()
                 salvar_progresso()
-                print(f"{_agora_br():%H:%M} ✅ Enviado: {pend[0]['titulo']}")
+                tipo = "🔁 Repost" if repost else "✅ Enviado"
+                print(f"{_agora_br():%H:%M} {tipo}: {oferta['titulo']}")
             else:
                 print(f"{agora:%H:%M} falhou; tento de novo em 1 minuto.")
                 time.sleep(60)
