@@ -1,0 +1,31 @@
+{
+  "version": "v1",
+  "notes": "Perguntas avaliadas em paralelo numa única chamada. Só perguntas: limites, tamanho e thresholds ficam no código.",
+  "questions": {
+    "regime": {
+      "type": "choice",
+      "options": ["trending", "mean_reverting", "high_vol", "crisis"],
+      "prompt": "Dado o snapshot, qual regime descreve melhor o mercado nas próximas horas? crisis = queda desordenada, spread abrindo, liquidez sumindo."
+    },
+    "direction": {
+      "type": "choice",
+      "options": ["long", "short", "neutral"],
+      "prompt": "Qual direção tem mais chance de ganhar depois de custos no horizonte de 4 candles? Responda neutral se não houver vantagem clara."
+    },
+    "toxic_flow": {
+      "type": "bool",
+      "prompt": "O fluxo parece informado contra quem entrar agora (imbalance extremo com spread abrindo, movimento brusco sem reversão)?"
+    },
+    "setup_quality": {
+      "type": "int",
+      "min": 0,
+      "max": 3,
+      "prompt": "Qualidade do setup: 0 nenhum, 1 fraco, 2 bom, 3 excelente. Penalize spread alto e volatilidade fora do normal."
+    },
+    "risk_state": {
+      "type": "choice",
+      "options": ["safe", "near_limit", "reduce"],
+      "prompt": "Dado inventory, drawdown e pnl do dia, o estado de risco é safe, near_limit ou reduce?"
+    }
+  }
+}
